@@ -9,6 +9,7 @@ import re
 
 import aiohttp
 from bs4 import BeautifulSoup, Tag
+from homeassistant.util.ssl import SSLCipherList, client_context
 
 from .base import (
     STATUS_NOT_FOUND,
@@ -34,10 +35,14 @@ NOT_FOUND_MARKERS = ("伝票番号誤り", "伝票番号未登録", "見つか�
 async def fetch_many(
     session: aiohttp.ClientSession, numbers: list[str], previous: dict[str, TrackingResult] | None = None
 ) -> BatchResult:
+    # Yamato's server only offers RSA key exchange ciphers, which Python's default
+    # list leaves out (handshake failure). HA's intermediate list includes them;
+    # the certificate is still verified. The context is cached by HA.
+    ssl_context = client_context(SSLCipherList.INTERMEDIATE)
     data = {"number00": "1", **{f"number{i:02d}": n for i, n in enumerate(numbers, start=1)}}
     try:
         async with session.post(
-            URL, data=data, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=30)
+            URL, data=data, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=30), ssl=ssl_context
         ) as resp:
             resp.raise_for_status()
             html = decode(await resp.read())
